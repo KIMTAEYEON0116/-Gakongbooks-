@@ -1716,6 +1716,10 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(auto_refill_loop())
     print("Auto refill background loop started.")
 
+    # 후보 보관함을 미리 채워 두는 루프 — 사람이 '새 책 생성'을 누를 때 Gemini를 기다리지 않게
+    asyncio.create_task(candidate_pool_loop())
+    print("Candidate pool background loop started.")
+
     # 번역이 실패한 책을 나중에 다시 채우는 루프
     asyncio.create_task(ja_backfill_loop())
     print("JA backfill background loop started.")
@@ -2736,7 +2740,8 @@ def build_candidate_i18n_ja(cand_ja, b_data: dict) -> Optional[str]:
 
 async def _produce_candidate_books(db: Session, background_tasks: BackgroundTasks,
                                    owner_user_id: Optional[int] = None,
-                                   count: int = 3) -> list:
+                                   count: int = 3,
+                                   reuse_pool: bool = True) -> list:
     """
     Pool(보관함)에서 재사용 가능한 후보를 우선 꺼내오고, 부족한 만큼만 Gemini(실패 시 폴백 템플릿)로
     새로 생성하여 count권(기본 3권)의 CandidateBook 레코드를 만듭니다. 표지 생성은 백그라운드로 분리합니다.
@@ -2790,11 +2795,12 @@ async def _produce_candidate_books(db: Session, background_tasks: BackgroundTask
         db.flush()
 
     # 1. Pool(보관된 남겨진 책들) 중에서 매번 무작위 랜덤으로 꺼내오기 (최대 3권)
+    # 보관함 선적재(reuse_pool=False)는 보관함을 늘리는 것이 목적이라 꺼내 쓰지 않는다.
     reused_candidates = db.query(models.CandidateBook).filter(
         models.CandidateBook.status == 'pool'
     ).order_by(
         func.random()
-    ).limit(count).all()
+    ).limit(count).all() if reuse_pool else []
     
     needed_count = count - len(reused_candidates)
     
@@ -5220,6 +5226,60 @@ async def _auto_refill_active_books_if_needed():
 
 
 # --- 활성 독서방 자동 보충 루프 ---
+MIN_POOL_CANDIDATES = 3
+
+
+async def _stock_candidate_pool_if_needed():
+    """보관함(pool) 후보가 MIN_POOL_CANDIDATES권 미만이면 뒤에서 미리 만들어 둔다.
+
+    '새 책 생성'은 보관함을 먼저 꺼내 쓰므로, 보관함이 차 있으면 사람이 누르는 순간
+    Gemini를 기다리지 않고 바로 3권이 나온다. 무료 등급이 느린 날(응답 60~90초)에도
+    체험하는 사람은 기다리지 않는다. 표지와 일본어본도 여기서 미리 채운다.
+    """
+    db = database.SessionLocal()
+    try:
+        pool_count = db.query(func.count(models.CandidateBook.id)).filter(
+            models.CandidateBook.status == 'pool').scalar() or 0
+        deficit = MIN_POOL_CANDIDATES - pool_count
+        if deficit <= 0:
+            return
+        print(f"[Pool Stock] 보관함 {pool_count}권 → {MIN_POOL_CANDIDATES}권까지 {deficit}권 미리 만듭니다.")
+        candidates = await _produce_candidate_books(db, BackgroundTasks(), count=deficit, reuse_pool=False)
+        # 만들어진 후보는 누군가에게 보여 주는 중(pending)이 아니라 보관함에 둔다.
+        for cand in candidates:
+            cand.status = 'pool'
+            cand.created_by = None
+        db.commit()
+
+        # 더미 BackgroundTasks는 돌지 않으므로 표지·일본어본을 여기서 직접 채운다.
+        for cand in candidates:
+            if not cand.cover_image_url:
+                cand.cover_image_url = await generate_book_cover_art(
+                    cand.title, cand.genre, cand.synopsis, cand.color,
+                    cover_uid("cand", cand.id, cand.title), author=cand.author or "", max_wait=120.0
+                )
+                db.commit()
+        missing_ja = [c for c in candidates if not (c.i18n_ja or "").strip()]
+        if missing_ja:
+            await translate_candidates_to_ja(missing_ja)
+            db.commit()
+        print(f"[Pool Stock] {len(candidates)}권 보관 완료.")
+    finally:
+        db.close()
+
+
+async def candidate_pool_loop():
+    # 기동 5분 뒤 첫 검사(활성 방 보충이 먼저 돌도록 2분 뒤에 둔다), 이후 1시간마다.
+    wait = 300
+    while True:
+        await asyncio.sleep(wait)
+        wait = 3600
+        try:
+            await _stock_candidate_pool_if_needed()
+        except Exception as e:
+            print(f"Candidate pool loop error: {e}")
+
+
 async def auto_refill_loop():
     # 첫 검사는 기동 2분 뒤. 1시간을 기다리면 배포로 재시작될 때마다 검사가 밀려
     # 사실상 한 번도 돌지 않는다(30일간 재시작 51회, 보충 기록 0회).

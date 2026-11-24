@@ -161,12 +161,15 @@ GEMINI_API_KEY = _get("GEMINI_API_KEY")
 # 사용할 Gemini 모델.
 # 무료 등급의 일일 호출 한도는 '모델별로 따로' 잡히므로(GenerateRequestsPerDayPerProjectPerModel),
 # 한 모델이 소진돼도 다른 모델로 계속 쓸 수 있다. 기본값은 현재 세대의 flash 모델이다.
-GEMINI_MODEL = _get("GEMINI_MODEL", "gemini-3.8-flash")
+# 2026-11-19 운영 서버 측정: 무료 등급에서 3.8-flash·flash-latest·3.6-flash는 짧은 질문도
+# 60~90초 넘게 걸렸고, 2.5-flash는 1.3초, 3.7-flash는 붐빌 때 3초 만에 503으로 빨리 물러난다.
+# 빨리 답하거나 빨리 실패하는 모델을 앞에 두어야 체인 전체 시간이 짧다.
+GEMINI_MODEL = _get("GEMINI_MODEL", "gemini-2.5-flash")
 # 위 모델이 한도에 걸렸을 때 차례로 시도할 대체 모델들
 GEMINI_FALLBACK_MODELS = [
     m.strip() for m in _get(
         "GEMINI_FALLBACK_MODELS",
-        "gemini-flash-latest,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash,gemini-2.5-flash"
+        "gemini-3.7-flash,gemini-3.8-flash,gemini-flash-latest,gemini-3.6-flash,gemini-3.5-flash"
     ).split(",") if m.strip()
 ]
 

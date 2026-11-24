@@ -36,7 +36,8 @@ for path in sorted(glob.glob("/var/log/nginx/access.log*")):
                 rec["scan404"] += 1
             if url == "/" and status == "200":
                 rec["pages"] += 1
-            elif url.startswith("/api/"):
+            elif url.startswith(("/api/books", "/api/auth", "/api/library", "/api/nicknames")):
+                # 스캐너가 /api/sonicos 같은 남의 경로를 찔러도 사람으로 세지 않도록 우리 API만 센다
                 rec["api"] += 1
                 if url.startswith("/api/auth/login") and method == "POST" and status == "200":
                     rec["login"] += 1
