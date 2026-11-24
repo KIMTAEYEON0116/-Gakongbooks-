@@ -126,6 +126,53 @@ def _extract_central_motif(title: str, genre: str, synopsis: str) -> tuple:
     keywords = []
     motif_keys = []
 
+    # 생성 프롬프트가 고르는 구체 소재(kw_concrete)와 자주 나오는 사물. 넓은 낱말('시간',
+    # '그림자')보다 먼저 맞춘다. (낱말, 그림 설명, 모티프 키) 순서대로 첫 일치만 쓴다.
+    OBJECT_MOTIFS = [
+        (("별똥별", "유성"), "glowing shooting star fragment resting in an open palm-sized velvet box", "shooting_star"),
+        (("은하수", "밤하늘", "별빛"), "small glass bottle holding a swirling miniature milky way galaxy", "galaxy"),
+        (("우주선", "로켓"), "tiny vintage tin rocket ship on a windowsill with starlight", "rocket"),
+        (("망원경",), "antique brass telescope on wooden tripod pointed at a window of stars", "telescope"),
+        (("모래시계",), "antique hourglass with glowing golden sand mid-flow", "hourglass"),
+        (("회중시계",), "open silver pocket watch with exposed gears and a thin chain", "pocket_watch"),
+        (("해시계",), "weathered stone sundial casting a long thin shadow", "sundial"),
+        (("지도", "해도"), "hand-drawn antique map with a brass compass and tea stains", "map"),
+        (("나침반",), "antique brass compass on a weathered wooden table", "compass"),
+        (("우체통", "편지", "엽서"), "red vintage mailbox with a single letter peeking out", "mailbox"),
+        (("일기장", "노트", "수첩"), "worn leather diary with a pressed flower between its pages", "diary"),
+        (("열쇠",), "ornate antique brass key resting on a folded velvet cloth", "key"),
+        (("체스",), "wooden chessboard with a single white knight piece in soft light", "chess"),
+        (("지구본",), "antique desk globe with faded continents and brass meridian", "globe"),
+        (("촛대", "촛불", "양초"), "brass candlestick with a softly flickering candle and melted wax", "candle"),
+        (("펜던트", "목걸이", "반지"), "heart-shaped pendant on a thin gold chain draped over a jewelry box", "pendant"),
+        (("보석", "왕관"), "small open jewelry box spilling emerald and pearl gems", "jewel_box"),
+        (("향수",), "vintage perfume bottle with an atomizer bulb and drifting petals", "perfume"),
+        (("흔들의자",), "wooden rocking chair by a window with a folded knitted blanket", "rocking_chair"),
+        (("타르트", "파이", "케이크", "베이커리", "빵"), "strawberry tart on a porcelain plate with a dusting of sugar", "pastry"),
+        (("찻잔", "홍차", "차 한"), "porcelain teacup with rising steam beside a dandelion", "teacup"),
+        (("민들레",), "single dandelion seed head releasing seeds in soft light", "dandelion"),
+        (("고양이",), "sleeping cat curled on a stack of old books", "cat"),
+        (("고래",), "small brass clockwork whale with visible gears on a desk", "whale"),
+        (("조개", "소라"), "silver-lined seashell on wet sand with a pearl inside", "seashell"),
+        (("지팡이", "마법봉"), "slender wand with a pink crystal tip resting on an open spellbook", "wand"),
+        (("도서관", "서가", "책장"), "tall wooden bookshelf with a floating open book and dust motes", "bookshelf"),
+        (("티켓", "표 한", "승차권"), "vintage paper ticket stub stamped with constellations", "ticket"),
+        (("담요", "스웨터", "목도리"), "soft knitted blanket folded beside a warm mug", "blanket"),
+        (("우산",), "closed vintage umbrella leaning by a rain-streaked window", "umbrella"),
+        (("라디오",), "vintage wooden tube radio with a warm glowing dial", "radio"),
+        (("자전거",), "old bicycle with a wicker basket of flowers", "bicycle"),
+        (("기차", "열차", "역"), "small tin toy train on a windowsill at dusk", "train"),
+        (("피아노", "바이올린", "악보"), "sheet music resting on a piano with a single rose", "music"),
+        (("거울",), "ornate hand mirror reflecting a sliver of night sky", "mirror"),
+        (("풍선",), "single pale balloon tied to a wooden chair", "balloon"),
+        (("벚꽃", "꽃잎"), "cherry blossom branch in a slim glass vase with fallen petals", "blossom"),
+    ]
+    for words, desc, key in OBJECT_MOTIFS:
+        if any(w in t for w in words):
+            keywords.append(desc)
+            motif_keys.append(key)
+            break
+
     # 주요 상징 사물 및 주제 키워드 추출
     if "안개꽃" in t:
         keywords.append("glowing white gypsophila baby breath flowers in glass terrarium floating in space")
