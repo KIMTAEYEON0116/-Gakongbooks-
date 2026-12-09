@@ -140,6 +140,7 @@ for f in tests/test_*.py; do python "$f"; done
 | `test_cover_backfill` | 表紙ファイル名の衝突防止・画像APIの間隔制御・差し替え対象の優先順位 |
 | `test_auto_refill` | 進行中の本が3冊未満なら補充し、他人の選択中の候補に触れない |
 | `test_pool_stock` | 候補の保管庫を裏で3冊まで先に用意し、「新しい本を生成」がAIを待たずに即応答 |
+| `test_genre_profile` | ジャンルごとに合う雰囲気・題材だけを選び、題材はすべて表紙モチーフに対応 |
 | `test_generated_ja` | 生成時に受け取る日本語ブロックの検証（韓国語混入・質問数・目次の章数） |
 
 GitHub Actionsでpushごとに実行します。
@@ -313,6 +314,7 @@ for f in tests/test_*.py; do python "$f"; done
 | `test_cover_backfill` | 표지 파일명 충돌 방지, 이미지 API 간격 제어, 교체 대상 우선순위 |
 | `test_auto_refill` | 진행 중인 책이 3권 미만이면 보충하고 남의 선택 중인 후보는 건드리지 않음 |
 | `test_pool_stock` | 후보 보관함을 뒤에서 3권까지 미리 채워 「새 책 생성」이 AI를 기다리지 않고 즉시 응답 |
+| `test_genre_profile` | 장르마다 어울리는 분위기·소재만 고르고, 소재는 모두 표지 모티프에 대응 |
 | `test_generated_ja` | 생성 때 받는 일본어 블록 검증(한글 섞임·질문 수·목차 장 수) |
 
 GitHub Actions에서 push마다 실행됩니다.

@@ -152,6 +152,8 @@ def _extract_central_motif(title: str, genre: str, synopsis: str) -> tuple:
         (("찻잔", "홍차", "차 한"), "porcelain teacup with rising steam beside a dandelion", "teacup"),
         (("민들레",), "single dandelion seed head releasing seeds in soft light", "dandelion"),
         (("고양이",), "sleeping cat curled on a stack of old books", "cat"),
+        (("디저트", "카페"), "tiered dessert stand with macarons and a small coffee cup", "dessert"),
+        (("화원", "꽃밭"), "wrought iron garden gate half-open onto a hidden flower garden", "secret_garden"),
         (("고래",), "small brass clockwork whale with visible gears on a desk", "whale"),
         (("조개", "소라"), "silver-lined seashell on wet sand with a pearl inside", "seashell"),
         (("지팡이", "마법봉"), "slender wand with a pink crystal tip resting on an open spellbook", "wand"),
@@ -2785,6 +2787,68 @@ def build_candidate_i18n_ja(cand_ja, b_data: dict) -> Optional[str]:
     return json.dumps(picked, ensure_ascii=False) if picked else None
 
 
+# 장르별로 어울리는 분위기·추상 소재·구체 소재. 장르를 먼저 고르고 여기서 나머지를 고른다.
+# 구체 소재는 전부 표지 모티프 표(_extract_central_motif)에 있어 표지가 그 사물을 그린다.
+TONE_ROMANCE = '설렘 가득하고 풋풋한 핑크빛 로맨스 톤'
+TONE_WIT = '위트 있고 유쾌하며 웃음을 유발하는 경쾌한 톤'
+TONE_HEALING = '따스한 햇살 아래 따뜻하고 가슴 포근해지는 힐링 톤'
+TONE_ROFAN = '화려하고 신비로운 마법 세계의 로맨스 판타지 분위기'
+TONE_THRILL = '스릴과 흥미진진한 미스터리가 어우러진 긴장감 넘치는 톤'
+TONE_SPACE = '낭만적이고 가슴 벅찬 우주 탐험의 정열적인 분위기'
+TONE_YOUTH = '청춘의 찬란함과 빛나는 고백이 담긴 감성적 톤'
+TONE_DARKTALE = '기묘하고 잔혹동화 같은 매혹적인 판타지 분위기'
+TONE_PHILO = '깊이 있는 사색과 삶의 위로를 전하는 따뜻한 철학적 톤'
+TONE_ADVENTURE = '광활한 세계를 누비는 웅장하고 경쾌한 모험 톤'
+
+GENRE_PROFILES = {
+    '로맨스 판타지': {
+        'tones': [TONE_ROFAN, TONE_ROMANCE],
+        'abstract': ['마법의 계약', '운명적인 만남', '달콤한 고백', '첫사랑', '구원', '갈망', '약속', '달콤한 오해'],
+        'concrete': ['분홍빛 마법 지팡이', '에메랄드 왕관', '하트 펜던트', '비밀의 화원', '빛나는 보석 상자', '비밀의 열쇠', '달콤한 향수', '촛대'],
+    },
+    '청춘/로맨스': {
+        'tones': [TONE_ROMANCE, TONE_YOUTH],
+        'abstract': ['첫사랑', '설렘', '찬란한 청춘', '달콤한 고백', '운명적인 만남', '영원한 우정', '달콤한 오해', '빛나는 순간'],
+        'concrete': ['빈티지 카메라', '빨간 우체통', '비밀 일기장', '디저트 카페', '고양이 카페', '은하수 티켓', '하트 펜던트'],
+    },
+    '힐링/일상소설': {
+        'tones': [TONE_HEALING, TONE_PHILO],
+        'abstract': ['잔잔한 평화', '새로운 출발', '뜻밖의 선물', '행운', '웃음과 눈물', '속속들이 아는 사이', '무지개 빛 희망'],
+        'concrete': ['구름 베이커리', '찻잔과 민들레', '흔들의자', '고양이 카페', '달콤한 딸기 타르트', '디저트 카페', '스타후르츠 파이'],
+    },
+    '코믹/유머 에세이': {
+        'tones': [TONE_WIT],
+        'abstract': ['달콤한 오해', '웃음과 눈물', '뜻밖의 선물', '행운', '우연의 일치', '속속들이 아는 사이'],
+        'concrete': ['무지개 고양이', '고양이 카페', '스타후르츠 파이', '구름 베이커리', '빨간 우체통', '체스판'],
+    },
+    'SF/스페이스 탐험': {
+        'tones': [TONE_SPACE, TONE_THRILL],
+        'abstract': ['평행 우주', '자아의 증발', '동경', '용기', '선택', '눈부신 각성', '해방'],
+        'concrete': ['별빛 우주선', '망원경', '은하수 티켓', '시계태엽 고래', '지구본', '하늘을 나는 도서관', '모래시계'],
+    },
+    '추리/미스터리': {
+        'tones': [TONE_THRILL, TONE_DARKTALE],
+        'abstract': ['우연의 일치', '비밀의 시간', '선택', '갈망', '자아의 증발', '해방'],
+        'concrete': ['회중시계', '비밀의 열쇠', '손때 묻은 지도', '비밀 일기장', '체스판', '오르골 상자', '촛대', '빈티지 카메라'],
+    },
+    '판타지 모험': {
+        'tones': [TONE_ADVENTURE, TONE_DARKTALE],
+        'abstract': ['용기', '마법의 계약', '영원한 우정', '구원', '눈부신 각성', '약속', '해방'],
+        'concrete': ['손때 묻은 지도', '시계태엽 고래', '하늘을 나는 도서관', '에메랄드 왕관', '지구본', '해시계', '비밀의 열쇠', '모래시계'],
+    },
+    '철학적 에세이': {
+        'tones': [TONE_PHILO],
+        'abstract': ['선택', '자아의 증발', '동경', '순수', '갈망', '잔잔한 평화', '해방'],
+        'concrete': ['모래시계', '해시계', '흔들의자', '촛대', '지구본', '망원경', '찻잔과 민들레'],
+    },
+    '드라마/성장소설': {
+        'tones': [TONE_YOUTH, TONE_HEALING, TONE_PHILO],
+        'abstract': ['용기', '새로운 출발', '영원한 우정', '선택', '구원', '약속', '웃음과 눈물', '찬란한 청춘'],
+        'concrete': ['비밀 일기장', '빈티지 카메라', '손때 묻은 지도', '빨간 우체통', '흔들의자', '오르골 상자', '회중시계'],
+    },
+}
+
+
 async def _produce_candidate_books(db: Session, background_tasks: BackgroundTasks,
                                    owner_user_id: Optional[int] = None,
                                    count: int = 3,
@@ -2799,15 +2863,8 @@ async def _produce_candidate_books(db: Session, background_tasks: BackgroundTask
         'SF/스페이스 탐험', '추리/미스터리', '판타지 모험', '철학적 에세이', '드라마/성장소설'
     ]
     tones = [
-        '설렘 가득하고 풋풋한 핑크빛 로맨스 톤',
-        '위트 있고 유쾌하며 웃음을 유발하는 경쾌한 톤',
-        '따스한 햇살 아래 따뜻하고 가슴 포근해지는 힐링 톤',
-        '화려하고 신비로운 마법 세계의 로맨스 판타지 분위기',
-        '스릴과 흥미진진한 미스터리가 어우러진 긴장감 넘치는 톤',
-        '낭만적이고 가슴 벅찬 우주 탐험의 정열적인 분위기',
-        '청춘의 찬란함과 빛나는 고백이 담긴 감성적 톤',
-        '기묘하고 잔혹동화 같은 매혹적인 판타지 분위기',
-        '깊이 있는 사색과 삶의 위로를 전하는 따뜻한 철학적 톤'
+        TONE_ROMANCE, TONE_WIT, TONE_HEALING, TONE_ROFAN, TONE_THRILL,
+        TONE_SPACE, TONE_YOUTH, TONE_DARKTALE, TONE_PHILO, TONE_ADVENTURE,
     ]
     kw_abstract = [
         '설렘', '첫사랑', '기적', '약속', '달콤한 고백', '비밀의 시간', '찬란한 청춘', 
@@ -2825,10 +2882,13 @@ async def _produce_candidate_books(db: Session, background_tasks: BackgroundTask
         '달콤한 향수', '비밀의 열쇠', '구름 베이커리', '은하수 티켓'
     ]
 
+    # 장르를 먼저 고르고, 분위기와 소재는 그 장르에 어울리는 것에서만 고른다.
+    # (예전에는 넷을 따로 뽑아 '추리 + 핑크빛 로맨스 톤 + 딸기 타르트' 같은 조합이 나왔다)
     selected_genre = random.choice(genres)
-    selected_tone = random.choice(tones)
-    k1 = random.choice(kw_abstract)
-    k2 = random.choice(kw_concrete)
+    profile = GENRE_PROFILES.get(selected_genre, {})
+    selected_tone = random.choice(profile.get('tones') or tones)
+    k1 = random.choice(profile.get('abstract') or kw_abstract)
+    k2 = random.choice(profile.get('concrete') or kw_concrete)
     
     # 0. 같은 사용자가 이전에 받아놓고 고르지 않은 후보는 pool로 되돌린다.
     #    소유자가 없는 호출(자동 보충)은 아무것도 건드리지 않는다 — 예전에는 이때
