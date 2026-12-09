@@ -130,7 +130,6 @@ def _extract_central_motif(title: str, genre: str, synopsis: str) -> tuple:
     # '그림자')보다 먼저 맞춘다. (낱말, 그림 설명, 모티프 키) 순서대로 첫 일치만 쓴다.
     OBJECT_MOTIFS = [
         (("별똥별", "유성"), "glowing shooting star fragment resting in an open palm-sized velvet box", "shooting_star"),
-        (("은하수", "밤하늘", "별빛"), "small glass bottle holding a swirling miniature milky way galaxy", "galaxy"),
         (("우주선", "로켓"), "tiny vintage tin rocket ship on a windowsill with starlight", "rocket"),
         (("망원경",), "antique brass telescope on wooden tripod pointed at a window of stars", "telescope"),
         (("모래시계",), "antique hourglass with glowing golden sand mid-flow", "hourglass"),
@@ -168,6 +167,9 @@ def _extract_central_motif(title: str, genre: str, synopsis: str) -> tuple:
         (("거울",), "ornate hand mirror reflecting a sliver of night sky", "mirror"),
         (("풍선",), "single pale balloon tied to a wooden chair", "balloon"),
         (("벚꽃", "꽃잎"), "cherry blossom branch in a slim glass vase with fallen petals", "blossom"),
+        # 분위기 낱말(별빛·밤하늘·은하수)은 맨 뒤에 둔다. 앞에 있으면 '별빛 지구본'·'별빛 우주선'이
+        # 지구본·우주선 대신 은하수 병으로 그려졌다(12/09 실측).
+        (("은하수", "밤하늘", "별빛"), "small glass bottle holding a swirling miniature milky way galaxy", "galaxy"),
     ]
     for words, desc, key in OBJECT_MOTIFS:
         if any(w in t for w in words):
@@ -2974,6 +2976,7 @@ async def _produce_candidate_books(db: Session, background_tasks: BackgroundTask
       {{
         "title": "책 제목 (시적인 표현)",
         "author": "완전히 창작된 가상의 작가 이름 (한국어 한글 음독 표기)",
+        "genre": "이 책의 실제 장르. 다음 중 하나를 글자 그대로: {' / '.join(genres)}",
         "synopsis": "줄거리 요약 (150자 내외)",
         "tags": ["#태그1", "#태그2", "#태그3", "#태그4"],
         "price": "₩14,000",
@@ -3236,13 +3239,12 @@ async def _produce_candidate_books(db: Session, background_tasks: BackgroundTask
     # 신규 생성 후보 저장
     for b_data in generated_books_data:
         # 장르별 페이지 수 지정 (10단위 무작위)
+        # AI가 책마다 고른 장르를 쓴다. 목록 밖의 값이거나 대비 템플릿이면 우리가 고른 장르.
+        # 예전에는 모든 책을 selected_genre로 덮어, 3권 중 2권은 내용(로맨스·SF)과 라벨이 어긋났다.
         b_genre = selected_genre
-        # 태그를 보고 장르를 뭉뚱그리는 규칙은 AI가 돌려준 값에만 쓴다.
-        # 폴백으로 만든 책은 우리가 고른 장르가 정답이라, 뭉뚱그리면 템플릿과 어긋난다.
-        if not b_data.get('_fallback') and any(
-                t in b_data.get('tags', [])
-                for t in ['#소설', '#일반소설', '#드라마', '#판타지', '#코지 판타지', '#다크 판타지', '#도시 판타지']):
-            b_genre = '소설'
+        ai_genre = str(b_data.get('genre') or '').strip()
+        if not b_data.get('_fallback') and ai_genre in genres:
+            b_genre = ai_genre
 
         # Gemini 생성값이 있으면 우선적으로 사용
         pages = b_data.get('page_count')

@@ -51,6 +51,60 @@ check("구체 소재가 모두 표지 모티프에 걸린다", not generic, str(
 no_tpl = [g for g in P if not fallback_books.pick(g, "ko") or not fallback_books.pick(g, "ja")]
 check("장르마다 대비 템플릿이 있다", not no_tpl, str(no_tpl))
 
+# 5. AI가 책마다 고른 장르가 저장된다 (목록 밖 값은 주 장르로)
+import asyncio, json  # noqa: E402
+from fastapi import BackgroundTasks  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+import database, models  # noqa: E402
+
+eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+models.Base.metadata.create_all(eng)
+S = sessionmaker(bind=eng)
+database.SessionLocal = S
+main.database.SessionLocal = S
+seen = {}
+
+
+class _Resp:
+    status_code = 200
+
+    def __init__(self, body):
+        self._body = body
+
+    def json(self):
+        return self._body
+
+
+async def _fake_gemini(payload, *a, **k):
+    prompt = payload["contents"][0]["parts"][0]["text"]
+    seen["has_genre_field"] = '"genre": "이 책의 실제 장르' in prompt
+    books = [dict(title=f"책{i}", author="가상 작가", genre=g, synopsis="줄거리", tags=["#태그"])
+             for i, g in enumerate(["청춘/로맨스", "SF/스페이스 탐험", "목록에 없는 장르"])]
+    return _Resp({"candidates": [{"content": {"parts": [{"text": json.dumps(books, ensure_ascii=False)}]}}]})
+
+
+async def _noop(*a, **k):
+    return None
+
+main.gemini_request = _fake_gemini
+main.translate_candidates_to_ja = _noop
+
+
+async def _gen():
+    db = S()
+    cands = await main._produce_candidate_books(db, BackgroundTasks(), count=3, reuse_pool=False)
+    out = {c.title: c.genre for c in cands}
+    db.close()
+    return out
+
+saved = asyncio.run(_gen())
+check("프롬프트 JSON 형식에 장르 칸이 있다", seen.get("has_genre_field") is True)
+check("AI가 고른 장르가 책마다 저장된다",
+      saved.get("책0") == "청춘/로맨스" and saved.get("책1") == "SF/스페이스 탐험", str(saved))
+check("목록 밖 장르는 주 장르로 바뀐다", saved.get("책2") in P, str(saved.get("책2")))
+
 print()
 print("결과: " + ("모두 통과" if all(results) else "%d건 실패" % results.count(False)))
 sys.exit(0 if all(results) else 1)
