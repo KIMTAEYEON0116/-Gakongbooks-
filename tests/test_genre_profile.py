@@ -6,6 +6,8 @@
   2. 표의 분위기는 생성 프롬프트의 분위기 목록에 있는 것이다
   3. 구체 소재는 전부 표지 모티프 표에 걸린다 (generic 으로 떨어지지 않는다)
   4. 장르마다 대비 템플릿이 있어, AI가 실패해도 그 장르의 책이 만들어진다
+  5. AI가 책마다 고른 장르가 저장된다
+  6. 동시에 그리는 표지끼리, 그리고 지금 보이는 책과 표지 사물이 겹치지 않는다
 """
 import io
 import os
@@ -104,6 +106,19 @@ check("프롬프트 JSON 형식에 장르 칸이 있다", seen.get("has_genre_fi
 check("AI가 고른 장르가 책마다 저장된다",
       saved.get("책0") == "청춘/로맨스" and saved.get("책1") == "SF/스페이스 탐험", str(saved))
 check("목록 밖 장르는 주 장르로 바뀐다", saved.get("책2") in P, str(saved.get("책2")))
+
+# 6. 표지 사물이 겹치지 않는다: 셋 다 지구본 이야기여도 서로 다른 사물로 그린다
+main._MOTIF_CLAIMS.clear()
+same = [("별빛 지구본과 낮잠 수리점", "힐링/일상소설", "지구본을 고치는 수리점. 시계와 나침반도 고친다."),
+        ("손끝으로 굴리는 고요", "철학적 에세이", "낡은 지구본을 닦으며 모래시계를 바라본다."),
+        ("밤하늘 지구본을 칠하는 다락방", "청춘/로맨스", "다락방에서 지구본을 칠하고 바이올린 악보를 펼친다.")]
+picked = [main._cover_prompt(t, g, syn)[1] for t, g, syn in same]
+check("동시에 그리는 표지 3장은 사물이 모두 다르다", len(set(picked)) == 3, str(picked))
+again = main._cover_prompt(same[0][0], same[0][1], same[0][2])[1]
+check("같은 책을 다시 그리면 자기 사물은 피하지 않는다", again == picked[0], f"{picked[0]} → {again}")
+check("파일 이름의 모티프를 읽는다",
+      main._motif_from_cover("/static/covers/cover_cand_5_ab12_m-music_box.png", "", "", "") == "music_box"
+      and main._motif_from_cover("/static/covers/cover_book_3_ab_1700000000_m-globe.png", "", "", "") == "globe")
 
 print()
 print("결과: " + ("모두 통과" if all(results) else "%d건 실패" % results.count(False)))

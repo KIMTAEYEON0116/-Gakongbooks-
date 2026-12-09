@@ -115,7 +115,7 @@ def format_kst_time(dt) -> str:
     return f"{period} {display_hour:02d}:{minute:02d}"
 
 
-def _extract_central_motif(title: str, genre: str, synopsis: str) -> tuple:
+def _extract_central_motif(title: str, genre: str, synopsis: str, avoid=frozenset(), _options_only: bool = False):
     """
     도서 제목과 줄거리를 분석하여 고유하고 상징적인 시각 키워드를 추출하고 일러스트 프롬프트를 생성합니다.
     (motif_prompt, motif_key) 튜플을 반환하며, motif_key는 Pollinations AI 실패 시
@@ -171,11 +171,11 @@ def _extract_central_motif(title: str, genre: str, synopsis: str) -> tuple:
         # 지구본·우주선 대신 은하수 병으로 그려졌다(12/09 실측).
         (("은하수", "밤하늘", "별빛"), "small glass bottle holding a swirling miniature milky way galaxy", "galaxy"),
     ]
+    # 걸리는 사물을 모두 모은다. 앞의 것이 우선이고, 이미 다른 책이 쓰는 사물이면 다음 것을 쓴다.
     for words, desc, key in OBJECT_MOTIFS:
         if any(w in t for w in words):
             keywords.append(desc)
             motif_keys.append(key)
-            break
 
     # 주요 상징 사물 및 주제 키워드 추출
     if "안개꽃" in t:
@@ -213,8 +213,8 @@ def _extract_central_motif(title: str, genre: str, synopsis: str) -> tuple:
         keywords.append("small green island floating on calm ocean with everyday items")
         motif_keys.append("island")
 
-    # 키워드가 비어있는 경우 장르 기반 자동 추출
-    if not keywords:
+    # 장르 기반 사물: 걸리는 사물이 없을 때의 기본값이자, 모두 겹칠 때의 예비 후보
+    if True:
         if "SF" in genre or "우주" in t:
             keywords.append("futuristic glowing holographic orb with sleek mechanical parts")
             motif_keys.append("scifi_orb")
@@ -233,9 +233,21 @@ def _extract_central_motif(title: str, genre: str, synopsis: str) -> tuple:
 
     bg_style = "dark dramatic background, volumetric ethereal light" if any(k in t for k in ["우주", "밤", "자정", "어둠", "그림자", "sf"]) else "clean off-white minimalist background, soft shadows"
 
-    motif_prompt = f"{keywords[0]}, {bg_style}"
-    motif_key = motif_keys[0]
-    print(f"[Keyword Extractor] 추출 키워드: '{keywords[0]}' (모티프={motif_key}, 장르={genre})")
+    # generic(뭉뚱그린 사물)은 다른 후보가 있으면 쓰지 않는다
+    options = [(k, m) for k, m in zip(keywords, motif_keys) if m != "generic"] or list(zip(keywords, motif_keys))
+    seen_keys = set()
+    options = [(k, m) for k, m in options if not (m in seen_keys or seen_keys.add(m))]
+    if _options_only:
+        return options
+    # 제목에 나온 사물을 줄거리에만 나온 사물보다 먼저 쓴다 ('별빛 지구본…'은 나침반보다 지구본)
+    if synopsis:
+        in_title = {m for _, m in _extract_central_motif(title, genre, "", _options_only=True)}
+        options = [o for o in options if o[1] in in_title] + [o for o in options if o[1] not in in_title]
+    pick = next(((k, m) for k, m in options if m not in avoid), options[0])
+    motif_prompt = f"{pick[0]}, {bg_style}"
+    motif_key = pick[1]
+    print(f"[Keyword Extractor] 추출 키워드: '{pick[0]}' (모티프={motif_key}, 장르={genre}"
+          + (f", 피함={sorted(avoid & set(m for _, m in options))}" if avoid & set(m for _, m in options) else "") + ")")
     return motif_prompt, motif_key
 
 
@@ -408,8 +420,61 @@ def cover_uid(prefix: str, row_id, title: str) -> str:
     return f"{prefix}_{row_id}_{h}"
 
 
-def _cover_prompt(title: str, genre: str, synopsis: str) -> tuple:
-    central_motif, motif_key = _extract_central_motif(title, genre, synopsis)
+# 방금 그리기 시작한 표지의 사물(제목 → (모티프, 시각)). 한 번에 여러 장을 동시에 그릴 때
+# 아직 DB에 표지 주소가 없어도 서로 같은 사물을 고르지 않게 한다. 1시간 뒤 잊는다.
+_MOTIF_CLAIMS: dict = {}
+_MOTIF_CLAIM_TTL = 3600
+_MOTIF_IN_NAME = re.compile(r"_m-([a-z_]+)(?:_\d+)?\.png$")
+
+
+def _motif_from_cover(url: Optional[str], title: str, genre: str, synopsis: str) -> Optional[str]:
+    """표지가 어떤 사물로 그려졌는지. 파일 이름에 남긴 값이 있으면 그것, 없으면(예전 표지) 줄거리로 추정."""
+    if not url:
+        return None
+    m = _MOTIF_IN_NAME.search(url)
+    if m:
+        return m.group(1)
+    try:
+        return _extract_central_motif(title or "", genre or "", synopsis or "")[1]
+    except Exception:
+        return None
+
+
+def _motifs_in_use(exclude_title: str) -> set:
+    """지금 화면에 함께 보이는 책(진행 중인 방, 고르는 중·보관 중인 후보)이 쓰는 표지 사물."""
+    used = set()
+    now = time.time()
+    for t, (key, at) in list(_MOTIF_CLAIMS.items()):
+        if now - at > _MOTIF_CLAIM_TTL:
+            _MOTIF_CLAIMS.pop(t, None)
+        elif t != exclude_title:
+            used.add(key)
+    db = None
+    try:
+        db = database.SessionLocal()
+        rows = [(b.title, b.genre, b.synopsis, b.cover_image_url)
+                for b in db.query(models.Book).filter(models.Book.is_archived == False).all()]
+        rows += [(c.title, c.genre, c.synopsis, c.cover_image_url)
+                 for c in db.query(models.CandidateBook).filter(
+                     models.CandidateBook.status.in_(["pending", "pool"])).all()]
+        for t, g, syn, url in rows:
+            if t != exclude_title:
+                key = _motif_from_cover(url, t, g, syn)
+                if key:
+                    used.add(key)
+    except Exception as e:
+        print(f"[Cover Motif] 사용 중인 사물 확인 실패: {e}")
+    finally:
+        if db is not None:
+            db.close()
+    used.discard("generic")
+    return used
+
+
+def _cover_prompt(title: str, genre: str, synopsis: str, avoid_in_use: bool = True) -> tuple:
+    avoid = frozenset(_motifs_in_use(title)) if avoid_in_use else frozenset()
+    central_motif, motif_key = _extract_central_motif(title, genre, synopsis, avoid=avoid)
+    _MOTIF_CLAIMS[title] = (motif_key, time.time())
     # "book cover"라는 말을 넣으면 모델이 책·포스터·액자 자체를 그리고 글자를 채운다.
     # 상징 사물 하나의 정물화로 설명해야 표지에 쓸 수 있는 그림이 나온다.
     prompt_text = (
@@ -497,16 +562,20 @@ async def generate_book_cover_art(title: str, genre: str, synopsis: str, color: 
         os.makedirs("static/covers", exist_ok=True)
         if not unique_id:
             unique_id = secrets.token_hex(6)
-        filename = f"cover_{unique_id}.png"
+        # 같은 이름의 표지가 이미 있으면 그대로 쓴다(예전 이름 형식 포함)
+        legacy = os.path.join("static", "covers", f"cover_{unique_id}.png")
+        if os.path.exists(legacy) and os.path.getsize(legacy) >= 5000:
+            return f"/static/covers/cover_{unique_id}.png"
+
+        prompt_text, motif_key = _cover_prompt(title, genre, synopsis)
+        # 어떤 사물로 그렸는지 이름에 남긴다 — 다음 표지가 같은 사물을 피할 수 있게
+        filename = f"cover_{unique_id}_m-{motif_key}.png"
         filepath = os.path.join("static", "covers", filename)
         web_url = f"/static/covers/{filename}"
-
         if os.path.exists(filepath) and os.path.getsize(filepath) >= 5000:
             return web_url
         elif os.path.exists(filepath):
             os.remove(filepath)
-
-        prompt_text, motif_key = _cover_prompt(title, genre, synopsis)
 
         # ── 1. Pollinations AI 생성 시도 (호출은 줄을 서서 1분에 1장) ──
         # 내장 hash()는 프로세스마다 달라지므로 md5로 결정적인 시드를 만든다
@@ -1604,7 +1673,8 @@ async def cover_backfill_loop():
             # 이름에 시각을 섞는다. 실패 횟수만 붙이면 재시작 뒤 0으로 돌아가 같은 이름을 다시 쓰고,
             # 아래 '옛 파일 정리'가 방금 쓴 파일을 지워 버린다(파일이 사라진 책에서 실제로 반복된다).
             uid = cover_uid(kind, row.id, row.title) + f"_{int(time.time())}"
-            prompt_text, _ = _cover_prompt(row.title, row.genre, row.synopsis)
+            prompt_text, _motif = _cover_prompt(row.title, row.genre, row.synopsis)
+            uid = f"{uid}_m-{_motif}"
             seed = int(hashlib.md5(f"{row.title}{uid}".encode("utf-8")).hexdigest(), 16) % 999999 + 1000
             _COVER_BACKFILL_USED["count"] += 1
             content = await _pollinations_fetch(prompt_text, seed, max_wait=120.0)
@@ -2891,6 +2961,9 @@ async def _produce_candidate_books(db: Session, background_tasks: BackgroundTask
     selected_tone = random.choice(profile.get('tones') or tones)
     k1 = random.choice(profile.get('abstract') or kw_abstract)
     k2 = random.choice(profile.get('concrete') or kw_concrete)
+    # 나머지 책의 중심 사물은 k2와 겹치지 않게 따로 뽑는다(예전에는 3권이 같은 사물을 받아
+    # 줄거리와 표지가 셋 다 '지구본'이 된 적이 있다 — 12/09 실측).
+    k2_others = random.sample([c for c in kw_concrete if c != k2], k=min(2, len(kw_concrete) - 1))
     
     # 0. 같은 사용자가 이전에 받아놓고 고르지 않은 후보는 pool로 되돌린다.
     #    소유자가 없는 호출(자동 보충)은 아무것도 건드리지 않는다 — 예전에는 이때
@@ -2921,7 +2994,7 @@ async def _produce_candidate_books(db: Session, background_tasks: BackgroundTask
     - 주 장르: {selected_genre} (1권은 반드시 이 장르. 2권 이상이면 나머지는 서로 다른 장르로)
     - 분위기/어조: {selected_tone}
     - 핵심 소재 1 (추상적 테마): {k1}
-    - 핵심 소재 2 (구체적 사물/장소): {k2}
+    - 핵심 소재 2 (구체적 사물/장소): 1권은 {k2}, 나머지 책은 각각 {' / '.join(k2_others)} (책마다 중심 사물이 겹치지 않게)
     - 생성 개수: 정확히 {needed_count}권
 
     [💡 소재 발상 및 기획 5가지 원칙 (Steemit 글쓰기 기법 반영)]
