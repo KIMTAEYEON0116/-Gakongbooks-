@@ -2783,6 +2783,56 @@ async def generate_candidates(
     return payload
 
 
+# 번역문에 섞여 들어오는 장 번호("第1章 …", "第一章 …"). 번호는 chapter_number 칸이 따로 맡는다.
+_CHAPTER_PREFIX_JA = re.compile(r"^第\s*[0-9０-９一二三四五六七八九十]+\s*章[\s　:：、.\-—]*")
+
+
+def _unwrap_quotes_ja(value: str) -> str:
+    """전체를 한 겹 감싼 「」『』만 벗긴다. 인용부호는 화면이 붙이므로 겹쳐 보인다."""
+    v = value.strip()
+    if len(v) > 2 and (v[0], v[-1]) in (("「", "」"), ("『", "』")) \
+            and v[0] not in v[1:-1] and v[-1] not in v[1:-1]:
+        return v[1:-1].strip()
+    return v
+
+
+def tidy_i18n_ja(data: dict) -> dict:
+    """저장 직전의 일본어 번역본에서 AI가 자주 덧붙이는 군더더기를 걷어낸다.
+
+    - 제목·인용문 전체를 감싼 괄호
+    - 목차 제목 앞의 장 번호 (화면에 「第1章 第1章 …」으로 겹쳐 나온다)
+    """
+    for f in ("title", "memorable_quote", "endorsement_quote"):
+        if isinstance(data.get(f), str):
+            data[f] = _unwrap_quotes_ja(data[f])
+    raw = data.get("immersion_data")
+    if isinstance(raw, str) and raw:
+        try:
+            imm = json.loads(raw)
+            for item in imm.get("table_of_contents") or []:
+                if isinstance(item, dict) and isinstance(item.get("title"), str):
+                    item["title"] = _CHAPTER_PREFIX_JA.sub("", item["title"]).strip() or item["title"]
+            data["immersion_data"] = json.dumps(imm, ensure_ascii=False)
+        except (TypeError, ValueError, AttributeError):
+            pass
+    return data
+
+
+def align_book_title_ja(text_ja: str, content_ko: str, book) -> str:
+    """메시지 속 책 제목을 화면에 걸린 일본어 제목과 같게 맞춘다.
+
+    메시지를 따로 번역하면 AI가 제목을 매번 새로 지어, 상세 화면과 다른 책처럼 보인다.
+    원문에 제목이 한 번만 나오고 번역문의 첫 『』가 그 자리일 때만 바꾼다.
+    """
+    title_ja = (get_book_i18n(book, "ja").get("title") or "").strip() if book else ""
+    if not title_ja or not text_ja or not content_ko:
+        return text_ja
+    first = re.search(r"『([^』]+)』", content_ko)
+    if not first or first.group(1).strip() != (book.title or "").strip():
+        return text_ja
+    return re.sub(r"『[^』]+』", lambda _m: f"『{title_ja}』", text_ja, count=1)
+
+
 def build_candidate_i18n_ja(cand_ja, b_data: dict) -> Optional[str]:
     """생성 단계에서 함께 받은 일본어 블록을 저장용 JSON으로 다듬는다.
 
@@ -2856,7 +2906,7 @@ def build_candidate_i18n_ja(cand_ja, b_data: dict) -> Optional[str]:
         if ok and built:
             picked["immersion_data"] = json.dumps({"table_of_contents": built}, ensure_ascii=False)
 
-    return json.dumps(picked, ensure_ascii=False) if picked else None
+    return json.dumps(tidy_i18n_ja(picked), ensure_ascii=False) if picked else None
 
 
 # 장르별로 어울리는 분위기·추상 소재·구체 소재. 장르를 먼저 고르고 여기서 나머지를 고른다.
@@ -3270,7 +3320,7 @@ async def _produce_candidate_books(db: Session, background_tasks: BackgroundTask
                 "table_of_contents": [
                     {"title": f"{k2_ja}の影",
                      "summary": f"主人公は日常の中で{k2_ja}を手がかりに、奇妙な{k1_ja}の兆しと出会い、隠された真実を追いはじめる。"},
-                    {"title": f"取り戻せない{k1_ja}",
+                    {"title": f"取り返しのつかない{k1_ja}",
                      "summary": f"追跡の果てに向き合った真実は、思いのほか深い悲しみを宿していた。{k2_ja}にまつわる秘密が一枚はがれ、葛藤は深まっていく。"},
                     {"title": "選択の入口",
                      "summary": f"主人公は{k1_ja}を永遠に葬るのか、それとも悲劇を覚悟して世に明かすのか、人生を懸けた決断を迫られる。"},
@@ -4794,7 +4844,7 @@ async def translate_book_to_ja(book_id: int, force: bool = False) -> bool:
         # 통째로 바꾸면 후보에서 물려받은 칸이나 지난번에 성공한 칸이 사라진다.
         merged = get_book_i18n(book, "ja")
         merged.update(cleaned)
-        book.i18n_ja = json.dumps(merged, ensure_ascii=False)
+        book.i18n_ja = json.dumps(tidy_i18n_ja(merged), ensure_ascii=False)
         db.commit()
         print(f"[i18n] book {book_id} 일본어 번역 저장 ({len(cleaned)}개 필드)")
         return True
@@ -4894,7 +4944,7 @@ async def translate_books_batch(book_ids: list) -> int:
                 print(f"[i18n] book {b.id} 구분 기호 어긋남 {broken} — 건너뜀")
                 continue
 
-            b.i18n_ja = json.dumps(cleaned, ensure_ascii=False)
+            b.i18n_ja = json.dumps(tidy_i18n_ja(cleaned), ensure_ascii=False)
             saved += 1
         db.commit()
         print(f"[i18n] 도서 배치 {len(books)}권 중 {saved}권 저장")
@@ -4963,7 +5013,7 @@ async def translate_messages_batch(message_ids: list, is_past: bool = False) -> 
             if m.content.count("\n") and abs(text.count("\n") - m.content.count("\n")) > 2:
                 print(f"[i18n] 메시지 {m.id} 줄 구조 어긋남 — 건너뜀")
                 continue
-            m.content_ja = text
+            m.content_ja = align_book_title_ja(text, m.content, db.get(models.Book, m.book_id))
             saved += 1
         db.commit()
         print(f"[i18n] 메시지 배치 {len(msgs)}건 중 {saved}건 저장")
@@ -5035,7 +5085,7 @@ async def translate_moderator_message_to_ja(message_id: int, is_past: bool = Fal
             print(f"[i18n] 메시지 {message_id} 줄 구조가 어긋남 — 저장하지 않습니다.")
             return False
 
-        msg.content_ja = text
+        msg.content_ja = align_book_title_ja(text, msg.content, db.get(models.Book, msg.book_id))
         db.commit()
         return True
     except Exception as e:

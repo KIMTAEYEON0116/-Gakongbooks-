@@ -873,7 +873,7 @@
         ];
       } else {
         return [
-          { user: "독서가", text: "『" + title +"』을 읽으며" + author +" 작가가 그려낸 가상의 활자 속에 깊이 빠져들었습니다.", textJa: "『" + dispTitle + "』を読みながら、" + dispAuthor + "が描いた架空の活字の世界に深く入り込みました。", ts:"오후 02:15", date: dateStr + 'T14:15:00', reactions: {"": 12,"": 8 } },
+          { user: "독서가", text: "『" + title +"』을 읽으며 " + author +" 작가가 그려낸 가상의 활자 속에 깊이 빠져들었습니다.", textJa: "『" + dispTitle + "』を読みながら、" + dispAuthor + "が描いた架空の活字の世界に深く入り込みました。", ts:"오후 02:15", date: dateStr + 'T14:15:00', reactions: {"": 12,"": 8 } },
           { user: "사색자", text: "중반부 시놉시스의 딜레마가 마음에 큰 울림을 주더군요. 소장 가치가 높은 훌륭한 작품입니다.", textJa: "中盤のあらすじが突きつけるジレンマが、心に大きく響きました。手元に置いておきたい優れた作品です。", ts:"오후 02:30", date: dateStr + 'T14:30:00', reactions: {"": 14,"": 9 } },
           { user: "🎙️ AI 사회자", text: "독자님들의 깊은 감상에 감사드립니다. 『" + title +"』이 남긴 사유의 궤적을 자유롭게 나눠보세요.", textJa: "皆さんの深い感想に感謝します。『" + dispTitle + "』が残した思索の軌跡を、自由に分かち合ってください。", ts:"오후 02:45", date: dateStr + 'T14:45:00', reactions: {"": 18 } },
           { user: "여백의문장", text: "가공독서회에서 나누었던 3일간의 사색과 이야기를 오래도록 소중히 기억하겠습니다.", textJa: "架空読書会で分かち合った三日間の思索と物語を、長く大切に覚えておきます。", ts:"오후 03:20", date: dateStr + 'T15:20:00', reactions: {"": 20,"": 16 } }
@@ -3585,6 +3585,7 @@ function buildMsgEl(msg, bookId) {
             id: 'mock-ch-' + idx,
             user: s.user,
             text: s.text,
+            textJa: s.textJa || null,
             ts: s.ts || localizeAmPm('오후 08:' + (12 + idx * 4)),
             date: s.date || new Date().toISOString(),
             isSample: true   // 샘플 대화 시드 — 같은 이유로 '예시' 표시
@@ -4075,6 +4076,9 @@ function buildMsgEl(msg, bookId) {
             id: 'mock-ch-hist-' + idx,
             user: s.user,
             text: s.text,
+            textJa: s.textJa || null,
+            isBot: s.user === MODERATOR_DISPLAY_KO,
+            isSample: true,   // 예시 대화 — 화면 언어에 맞는 본문 하나만 보여 준다
             ts: s.ts,
             date: s.date || new Date().toISOString(),
             replyTo: s.replyTo || null,
