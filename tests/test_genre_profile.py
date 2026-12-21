@@ -16,6 +16,8 @@ import sys
 
 sys.path.insert(0, os.getcwd())
 sys.stdout.reconfigure(errors="replace")
+# CI에는 키가 없다. 키가 비면 AI 단계를 건너뛰므로 가짜 값을 넣는다 (호출은 아래에서 가로챈다).
+os.environ["GEMINI_API_KEY"] = "test-key"
 
 import fallback_books  # noqa: E402
 import main            # noqa: E402
