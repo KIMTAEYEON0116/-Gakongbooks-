@@ -4182,33 +4182,42 @@ def get_library_books(
     library_entries = db.query(models.Library).filter(models.Library.user_id == current_user_id).all()
     saved_book_ids = {entry.book_id for entry in library_entries}
     
-    # 2. 내가 채팅으로 참여한 책 ID 조회
-    chat_book_ids = {ch.book_id for ch in db.query(models.ChatMessage).filter(models.ChatMessage.user_id == current_user_id).all()}
-    
+    # 2. 내가 쓴 글. 진행 중인 방의 글은 chat_messages에, 아카이브된 방의 글은
+    #    past_chat_messages로 옮겨져 있다. 둘 다 읽어야 책이 끝난 뒤에도 서재에서
+    #    내 감상이 사라지지 않는다. (예전에는 chat_messages만 봐서, 아카이브되는 순간
+    #    채팅만 한 책은 서재에서 빠지고 담아 둔 책도 '남긴 글 0개'가 됐다)
+    writings_by_book = {}
+
+    def _add_writing(book_id, text_, ja, ko, created):
+        writings_by_book.setdefault(book_id, []).append({
+            "type": "chat",
+            "text": text_,
+            "textJa": ja or None,
+            "textKo": ko or None,
+            "date": created.strftime("%Y-%m-%d %H:%M") if created else "",
+            "_sort": created,
+        })
+
+    for ch in db.query(models.ChatMessage).filter(models.ChatMessage.user_id == current_user_id).all():
+        _add_writing(ch.book_id, ch.content, ch.content_ja, ch.content_ko, ch.created_at)
+    for pc in db.query(models.PastChatMessage).filter(models.PastChatMessage.user_id == current_user_id).all():
+        _add_writing(pc.book_id, pc.content, pc.content_ja, pc.content_ko, pc.original_created_at)
+
     # 담았거나 참여한 모든 책 ID의 합집합 생성 (중복 제거)
-    all_book_ids = saved_book_ids.union(chat_book_ids)
-    
+    all_book_ids = saved_book_ids.union(writings_by_book.keys())
+    books_by_id = {b.id: b for b in db.query(models.Book).filter(models.Book.id.in_(all_book_ids)).all()} if all_book_ids else {}
+
     saved_books = []
-    
-    for bid in all_book_ids:
-        b = db.query(models.Book).filter(models.Book.id == bid).first()
+
+    for bid in sorted(all_book_ids):
+        b = books_by_id.get(bid)
         if not b:
             continue
-            
-        # 내가 작성한 채팅 추출
-        my_chats = db.query(models.ChatMessage).filter(
-            models.ChatMessage.book_id == b.id,
-            models.ChatMessage.user_id == current_user_id
-        ).all()
-        
-        writings = []
-        for ch in my_chats:
-            writings.append({
-                "type": "chat",
-                "text": ch.content,
-                "date": ch.created_at.strftime("%Y-%m-%d %H:%M")
-            })
-            
+
+        writings = sorted(writings_by_book.get(bid, []), key=lambda w: w["_sort"] or datetime.min)
+        for w in writings:
+            w.pop("_sort", None)
+
         saved_books.append({
             "id": b.id,
             "title": b.title,

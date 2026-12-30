@@ -2137,7 +2137,7 @@ function renderGenreSection() {
           item.className = 'bdp-writing-item';
           item.innerHTML =
             '<div class="bdp-writing-type type-chat">💬 ' + t('arc_stat_chats') + '</div>' +
-            '<div class="bdp-writing-txt">' + escHtml(m.text) + (m.edited ? '<span class="edited-tag">' + t('chat_edited') + '</span>' : '') + '</div>' +
+            '<div class="bdp-writing-txt">' + escHtml(m.text) + (m.edited ? '<span class="edited-tag">' + t('chat_edited') + '</span>' : '') + translationHtml(m) + '</div>' +
             '<div class="bdp-writing-date">' + (m.date || m.ts || '') + '</div>';
           writingsEl.appendChild(item);
         });

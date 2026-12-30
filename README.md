@@ -142,6 +142,7 @@ for f in tests/test_*.py; do python "$f"; done
 | `test_pool_stock` | 候補の保管庫を裏で3冊まで先に用意し、「新しい本を生成」がAIを待たずに即応答 |
 | `test_genre_profile` | ジャンルごとに合う雰囲気・題材だけを選び、題材はすべて表紙モチーフに対応 |
 | `test_ja_tidy` | 翻訳文の余分な括弧・章番号の除去、メッセージ内の書名の統一 |
+| `test_library_archive` | 本がアーカイブされた後も、書斎に自分の感想と翻訳が残る |
 | `test_generated_ja` | 生成時に受け取る日本語ブロックの検証（韓国語混入・質問数・目次の章数） |
 
 GitHub Actionsでpushごとに実行します。
@@ -317,6 +318,7 @@ for f in tests/test_*.py; do python "$f"; done
 | `test_pool_stock` | 후보 보관함을 뒤에서 3권까지 미리 채워 「새 책 생성」이 AI를 기다리지 않고 즉시 응답 |
 | `test_genre_profile` | 장르마다 어울리는 분위기·소재만 고르고, 소재는 모두 표지 모티프에 대응 |
 | `test_ja_tidy` | 번역문의 겹친 괄호·장 번호 제거, 메시지 속 책 제목 통일 |
+| `test_library_archive` | 책이 아카이브된 뒤에도 서재에 내 감상과 번역이 남는다 |
 | `test_generated_ja` | 생성 때 받는 일본어 블록 검증(한글 섞임·질문 수·목차 장 수) |
 
 GitHub Actions에서 push마다 실행됩니다.
