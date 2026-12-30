@@ -34,7 +34,10 @@ DB_NAME="${HOSTDB##*/}"
 DB_NAME="${DB_NAME%%\?*}"        # 뒤에 ?옵션이 붙어 있으면 떼어낸다
 DB_HOST="${HOSTDB%%:*}"
 
+# 백업에는 계정의 비밀번호 해시와 메일 주소가 들어 있다. 만든 사람만 읽게 한다.
+umask 077
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 OUT="$BACKUP_DIR/${DB_NAME}_${STAMP}.sql.gz"
 
 # 비밀번호를 명령줄에 쓰면 ps로 다른 사용자에게 보인다. 환경변수로 넘긴다.
